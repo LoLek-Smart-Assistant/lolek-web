@@ -86,11 +86,18 @@ function convertSavedToDraft(saved: SavePlayedMatchRequest): ManualMatchDraft {
       players: (team.players || []).map((player) => ({
         summonerName: player.summonerName || '',
         riotId: player.riotId || '',
-        championName: player.championName || '',
+        championName: player.championName === 'Unknown' ? '' : player.championName || '',
         role: player.role || '',
         teamPosition: player.teamPosition || player.role || '',
         championId: typeof player.championId === 'string' ? player.championId : String(player.championId ?? ''),
-        items: (player.items || []).map((it) => it?.itemName || it?.itemId || ''),
+        items: (player.items || []).reduce<string[]>((slots, item, index) => {
+          const slot = item?.slot
+          const position = typeof slot === 'number' && Number.isInteger(slot) && slot >= 0 && slot < 6
+            ? slot
+            : index
+          if (position < 6) slots[position] = item?.itemName || item?.itemId || ''
+          return slots
+        }, Array<string>(6).fill('')),
       })),
     })),
   }
@@ -132,6 +139,7 @@ type ManualMatchDraft = {
 type ManualMatchEditorProps = {
   onSaved?: (match: PlayedMatchRecord) => void
   canSyncToBackend?: boolean
+  variant?: 'a' | 'b'
   teamTemplates?: Team[]
 }
 
@@ -229,7 +237,7 @@ async function fetchChampionsFromDDragon(): Promise<ChampionOption[]> {
   }
 }
 
-export function ManualMatchEditor({ onSaved, canSyncToBackend = true }: ManualMatchEditorProps) {
+export function ManualMatchEditor({ onSaved, canSyncToBackend = true, variant }: ManualMatchEditorProps) {
   const createDraft = () => createInitialDraft()
   const [draft, setDraft] = useState<ManualMatchDraft>(createDraft)
   const [items, setItems] = useState<Item[]>([])
@@ -368,7 +376,9 @@ export function ManualMatchEditor({ onSaved, canSyncToBackend = true }: ManualMa
   const handleRemoveItem = (teamIndex: number, playerIndex: number, itemIndex: number) => {
     updatePlayer(teamIndex, playerIndex, (player) => ({
       ...player,
-      items: player.items.filter((_, index) => index !== itemIndex),
+      items: variant
+        ? player.items.map((item, index) => index === itemIndex ? '' : item)
+        : player.items.filter((_, index) => index !== itemIndex),
     }))
   }
 
@@ -507,6 +517,10 @@ export function ManualMatchEditor({ onSaved, canSyncToBackend = true }: ManualMa
     }
   }
 
+  const activePlayer = addItemModalTarget
+    ? draft.teams[addItemModalTarget.teamIndex]?.players[addItemModalTarget.playerIndex]
+    : undefined
+
   if (isLoadingDraft) {
     return (
         <section className="flex min-h-[32rem] items-center justify-center rounded-[30px] border border-white/10 bg-slate-950/75 p-6">
@@ -599,6 +613,7 @@ export function ManualMatchEditor({ onSaved, canSyncToBackend = true }: ManualMa
                 <ManualTeamPanel
                     key={team.teamId}
                     team={team}
+                    variant={variant}
                     teamIndex={teamIndex}
                     selectedTeamIndex={selectedTeamIndex}
                     selectedPlayerIndex={selectedPlayerIndex}
@@ -646,18 +661,27 @@ export function ManualMatchEditor({ onSaved, canSyncToBackend = true }: ManualMa
                 <div className="absolute inset-0 bg-black/60" onClick={closeAddItemModal} />
                 <div className="relative z-10 w-full max-w-2xl rounded-2xl bg-slate-900/95 p-4 shadow-2xl">
                   <div className="mb-3 flex items-center justify-between">
-                    <h4 className="text-sm font-semibold text-white">Add item</h4>
+                    <h4 className="text-sm font-semibold text-white">
+                      {variant
+                        ? `Add item for ${activePlayer?.championName || activePlayer?.summonerName || 'player'} · Slot ${addItemModalTarget.slotIndex + 1}`
+                        : 'Add item'}
+                    </h4>
                     <button type="button" onClick={closeAddItemModal} className="text-slate-400 hover:text-slate-200">Close</button>
                   </div>
                   <div className="mb-2">
                     <input
                         value={itemSearch}
                         onChange={(e) => setItemSearch(e.target.value)}
+                        aria-label="Search items by name or tag"
+                        autoFocus={Boolean(variant)}
                         placeholder="Search items by name or tag"
                         className="w-full rounded-lg border border-white/10 bg-slate-950/80 px-3 py-2 text-sm text-white outline-none"
                     />
                   </div>
                   <div className="max-h-72 overflow-auto">
+                    {variant && filteredItems.length === 0 && (
+                      <p className="p-3 text-sm text-slate-400">No items found.</p>
+                    )}
                     {filteredItems.map((item) => (
                         <button
                             key={item.itemId}
@@ -696,6 +720,8 @@ export function ManualMatchEditor({ onSaved, canSyncToBackend = true }: ManualMa
                     <input
                         value={championSearch}
                         onChange={(e) => setChampionSearch(e.target.value)}
+                        aria-label="Search champion by name"
+                        autoFocus
                         placeholder="Search champion by name"
                         className="w-full rounded-lg border border-white/10 bg-slate-950/80 px-3 py-2 text-sm text-white outline-none"
                     />
@@ -706,6 +732,7 @@ export function ManualMatchEditor({ onSaved, canSyncToBackend = true }: ManualMa
                             key={champion.name}
                             type="button"
                             onClick={() => handleSelectChampionFromModal(champion.name)}
+                            aria-label={champion.name}
                             className="mb-1 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-white/5"
                         >
                           {champion.image ? (
@@ -729,6 +756,7 @@ export function ManualMatchEditor({ onSaved, canSyncToBackend = true }: ManualMa
 
 type ManualTeamPanelProps = {
   team: ManualTeamDraft
+  variant?: 'a' | 'b'
   teamIndex: number
   selectedTeamIndex: number
   selectedPlayerIndex: number
@@ -745,6 +773,7 @@ type ManualTeamPanelProps = {
 
 function ManualTeamPanel({
                            team,
+                           variant,
                            teamIndex,
                            selectedTeamIndex,
                            selectedPlayerIndex,
@@ -762,7 +791,7 @@ function ManualTeamPanel({
 
   return (
       <section
-          className={`rounded-[28px] border bg-gradient-to-b ${accent} px-4 py-3.5 shadow-[0_20px_70px_rgba(8,15,35,0.45)]`}
+          className={`@container rounded-[28px] border bg-gradient-to-b ${accent} px-4 py-3.5 shadow-[0_20px_70px_rgba(8,15,35,0.45)]`}
       >
         <div className="mb-3 flex items-center justify-between gap-3">
           <div>
@@ -778,11 +807,12 @@ function ManualTeamPanel({
           </button>
         </div>
 
-        <div className="space-y-2.5">
+        <div className={variant === 'a' ? 'grid gap-3 @2xl:grid-cols-2' : 'space-y-2.5'}>
           {team.players.map((player, playerIndex) => (
               <ManualPlayerCard
                   key={`${team.teamId}-${playerIndex}`}
                   player={player}
+                  variant={variant}
                   teamIndex={teamIndex}
                   isSelected={teamIndex === selectedTeamIndex && playerIndex === selectedPlayerIndex}
                   onSelect={() => onSelectPlayer(playerIndex)}
@@ -799,6 +829,7 @@ function ManualTeamPanel({
 
 type ManualPlayerCardProps = {
   player: ManualPlayerDraft
+  variant?: 'a' | 'b'
   isSelected: boolean
   onSelect: () => void
   onUpdate: (updater: (player: ManualPlayerDraft) => ManualPlayerDraft) => void
@@ -810,6 +841,7 @@ type ManualPlayerCardProps = {
 
 function ManualPlayerCard({
                             player,
+                            variant,
                             isSelected,
                             onSelect,
                             onUpdate,
@@ -830,7 +862,7 @@ function ManualPlayerCard({
                   : 'border-white/8 bg-slate-950/75 hover:border-cyan-400/20 hover:bg-slate-950/90'
           }`}
       >
-        <div className="grid min-w-0 gap-3 lg:grid-cols-[140px_minmax(0,1fr)] lg:items-center">
+        <div className={`grid min-w-0 gap-3 ${variant === 'a' ? '' : '@xl:grid-cols-[minmax(10rem,1fr)_minmax(0,2fr)] @xl:items-center'}`}>
           <div className="flex min-w-0 items-center gap-3">
             <div className="relative h-11 w-11 shrink-0">
               {player.championImage ? (
@@ -844,20 +876,9 @@ function ManualPlayerCard({
                   {championInitials}
                 </div>
               )}
-              <button
-                  type="button"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    onOpenChampionAdd?.()
-                  }}
-                  className="absolute -top-1 -right-1 inline-flex h-5 w-5 items-center justify-center rounded-full border border-white/15 bg-slate-950/95 text-cyan-200 shadow-[0_6px_18px_rgba(15,23,42,0.45)] transition hover:scale-110 hover:text-cyan-100"
-                  aria-label="Select champion"
-              >
-                <Plus className="h-3 w-3" />
-              </button>
             </div>
 
-            <div className="min-w-0 flex-1 space-y-1">
+            <div className={`min-w-0 flex-1 space-y-1 ${variant ? 'flex flex-col' : ''}`}>
               <input
                   value={player.summonerName}
                   onChange={(event) => onUpdate((current) => ({ ...current, summonerName: event.target.value }))}
@@ -875,12 +896,31 @@ function ManualPlayerCard({
                   }
                   onClick={(event) => event.stopPropagation()}
                   placeholder="Champion"
-                  className="w-full truncate bg-transparent text-[11px] text-slate-300 outline-none placeholder:text-slate-500"
+                  aria-label="Champion name"
+                  className={`w-full truncate bg-transparent outline-none placeholder:text-slate-500 ${variant ? 'order-first text-sm font-semibold text-white' : 'text-[11px] text-slate-300'}`}
               />
+              <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onOpenChampionAdd?.()
+                  }}
+                  className="inline-flex min-h-8 max-w-full items-center gap-1.5 self-start rounded-lg border border-cyan-400/35 bg-cyan-400/10 px-2.5 py-1 text-left text-xs font-semibold text-cyan-100 hover:bg-cyan-400/20 focus-visible:outline-2 focus-visible:outline-cyan-300"
+                  aria-label={`${player.championName ? 'Change' : 'Select'} champion${player.summonerName ? ` for ${player.summonerName}` : ''}`}
+              >
+                <Plus aria-hidden="true" className="size-3.5 shrink-0" />
+                {player.championName ? 'Change champion' : 'Select champion'}
+              </button>
             </div>
           </div>
           <div className="min-w-0 flex-1">
-            <ManualItemStrip items={player.items} onRemoveItem={onRemoveItem} onOpenAdd={onOpenAdd} />
+            <ManualItemStrip
+              items={player.items}
+              playerName={player.championName || player.summonerName || 'player'}
+              variant={variant}
+              onRemoveItem={onRemoveItem}
+              onOpenAdd={onOpenAdd}
+            />
           </div>
         </div>
       </article>
@@ -889,15 +929,33 @@ function ManualPlayerCard({
 
 type ManualItemStripProps = {
   items: string[]
+  playerName: string
+  variant?: 'a' | 'b'
   onRemoveItem: (itemIndex: number) => void
 }
 
-function ManualItemStrip({ items, onRemoveItem, onOpenAdd }: ManualItemStripProps & { onOpenAdd?: (slotIndex: number) => void }) {
+function ManualItemStrip({ items, playerName, variant, onRemoveItem, onOpenAdd }: ManualItemStripProps & { onOpenAdd?: (slotIndex: number) => void }) {
+  const slots = Array.from({ length: 6 }, (_, index) => items[index] ?? '')
+  const firstFreeSlot = slots.findIndex((item) => !isFilledItemName(item))
+
   return (
       <div className="w-full pb-1">
-        <div className="grid w-full grid-cols-6 gap-2">
-          {Array.from({ length: 6 }).map((_, slotIndex) => {
-            const item = items[slotIndex] ?? null
+        {variant === 'b' && (
+          <button
+            type="button"
+            disabled={firstFreeSlot < 0}
+            onClick={(event) => {
+              event.stopPropagation()
+              onOpenAdd?.(firstFreeSlot)
+            }}
+            aria-label={firstFreeSlot < 0 ? `All slots filled for ${playerName}` : `Add item for ${playerName}`}
+            className="mb-2 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-1.5 text-xs font-semibold text-cyan-100 hover:bg-cyan-400/20 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:border-white/10 disabled:bg-transparent disabled:text-slate-400"
+          >
+            {firstFreeSlot < 0 ? 'All slots filled' : `Add item · Slot ${firstFreeSlot + 1}`}
+          </button>
+        )}
+        <div className={`grid w-full gap-2 ${variant === 'a' ? 'grid-cols-3' : 'grid-cols-3 @2xl:grid-cols-6'}`}>
+          {slots.map((item, slotIndex) => {
             const itemMeta = item ? itemService.getItemByName?.(item) : undefined
             const itemImage = itemMeta?.image ?? null
             const itemCode = (item ?? '')
@@ -932,14 +990,14 @@ function ManualItemStrip({ items, onRemoveItem, onOpenAdd }: ManualItemStripProp
                               onRemoveItem(slotIndex)
                             }}
                             className="absolute -top-1.5 -right-1.5 z-20 flex h-[22px] w-[22px] items-center justify-center rounded-full border border-white/15 bg-slate-950/95 text-white shadow-[0_6px_18px_rgba(15,23,42,0.45)] backdrop-blur-sm transition-all duration-200 hover:-translate-y-0.5 hover:scale-110 hover:border-white/30 hover:bg-rose-500/95 focus:outline-none focus:ring-2 focus:ring-rose-400/60"
-                            aria-label="Remove item"
+                            aria-label={variant ? `Remove ${item} from slot ${slotIndex + 1} for ${playerName}` : 'Remove item'}
                         >
                   <span className="relative block h-2.5 w-2.5">
                     <span className="absolute left-1/2 top-1/2 h-0.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-full bg-current" />
                     <span className="absolute left-1/2 top-1/2 h-0.5 w-2.5 -translate-x-1/2 -translate-y-1/2 -rotate-45 rounded-full bg-current" />
                   </span>
                         </button>
-                    ) : (
+                    ) : variant !== 'b' && (
                         <button
                             type="button"
                             onClick={(e) => {
@@ -948,13 +1006,15 @@ function ManualItemStrip({ items, onRemoveItem, onOpenAdd }: ManualItemStripProp
                               onOpenAdd?.(slotIndex)
                             }}
                             className="absolute inset-0 flex items-center justify-center text-cyan-200 hover:text-cyan-100 cursor-pointer"
-                            aria-label="Add item"
+                            aria-label={variant === 'a' ? `Add item for ${playerName} to slot ${slotIndex + 1}` : 'Add item'}
                         >
                           <Plus className="h-4 w-4" />
                         </button>
                     )}
                   </div>
-                  <p className="mt-1 truncate text-[8px] leading-3 text-slate-400">{item ?? ''}</p>
+                  <p className={`mt-1 text-slate-400 ${variant ? 'break-words text-[11px] leading-tight' : 'truncate text-[8px] leading-3'}`}>
+                    {item || (variant ? `Slot ${slotIndex + 1}` : '')}
+                  </p>
                 </div>
             )
           })}

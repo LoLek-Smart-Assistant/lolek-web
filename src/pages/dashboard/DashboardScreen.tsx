@@ -72,11 +72,26 @@ type HistoryEntry = {
 
 
 export function DashboardScreen() {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'history'>(
-    'dashboard',
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'history'>(() =>
+    new URLSearchParams(window.location.search).get('view') === 'history' ? 'history' : 'dashboard',
   )
+  const variantParam = new URLSearchParams(window.location.search).get('variant')
+  const variant = variantParam === 'a' || variantParam === 'b' ? variantParam : undefined
+
+  const [surfaceMode, setSurfaceMode] = useState<'live' | 'manual'>(() =>
+    new URLSearchParams(window.location.search).get('mode') === 'manual' ? 'manual' : 'live',
+  )
+
+  function navigateTo(tab: 'dashboard' | 'history', mode = surfaceMode) {
+    const url = new URL(window.location.href)
+    if (tab === 'history') url.searchParams.set('view', 'history')
+    else url.searchParams.delete('view')
+    if (mode === 'manual') url.searchParams.set('mode', 'manual')
+    else url.searchParams.delete('mode')
+    window.history.replaceState(window.history.state, '', url)
+    setActiveTab(tab)
+  }
   const [historyRefreshTick, setHistoryRefreshTick] = useState(0)
-  const [surfaceMode, setSurfaceMode] = useState<'live' | 'manual'>('live')
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -968,12 +983,12 @@ export function DashboardScreen() {
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed((current) => !current)}
           onSurfaceModeChange={(mode) => {
-            setActiveTab('dashboard')
+            navigateTo('dashboard', mode)
             setSurfaceMode(mode)
           }}
           onAuthModeChange={setAuthMode}
           onTabChange={(tab) => {
-            setActiveTab(tab)
+            navigateTo(tab)
             if (tab === 'history') {
               refreshHistory()
             }
@@ -991,12 +1006,17 @@ export function DashboardScreen() {
         />
 
         <main className="min-w-0 space-y-6 [overflow-anchor:none] lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overflow-x-hidden lg:pr-1">
-          {!isLoggedIn ? surfaceMode === 'manual' ? (
-            <ManualMatchEditor canSyncToBackend={false} teamTemplates={manualTeamTemplates} />
-          ) : (
+          {isLoggedIn && activeTab === 'history' ? (
+            <MatchHistoryPanel entries={historyEntries} isLoading={isHistoryLoading} variant={variant} />
+          ) : surfaceMode === 'manual' ? (
+            <ManualMatchEditor
+              variant={variant}
+              canSyncToBackend={isLoggedIn}
+              onSaved={isLoggedIn ? () => navigateTo('history') : undefined}
+              teamTemplates={manualTeamTemplates}
+            />
+          ) : !isLoggedIn ? (
             <WelcomePanel onGetStartedLabel="Log in to get started" />
-          ) : activeTab === 'history' ? (
-            <MatchHistoryPanel entries={historyEntries} isLoading={isHistoryLoading} />
           ) : shouldShowNoRiotPanel ? (
             <NoRiotAccountPanel />
           ) : shouldShowMiddleSkeleton ? (
@@ -1004,77 +1024,69 @@ export function DashboardScreen() {
           ) : (
             <>
               {noLiveGameMessage ? (
-                surfaceMode === 'manual' ? (
-                  <ManualMatchEditor onSaved={() => setActiveTab('history')} teamTemplates={manualTeamTemplates} />
-                ) : (
-                  <NoLiveGamePanel message={noLiveGameMessage} />
-                )
+                <NoLiveGamePanel message={noLiveGameMessage} />
               ) : (
-                surfaceMode === 'manual' ? (
-                  <ManualMatchEditor onSaved={() => setActiveTab('history')} teamTemplates={manualTeamTemplates} />
-                ) : (
-                  <>
-                    <div className="grid gap-6 min-[1900px]:grid-cols-2">
-                      <div className="space-y-6">
-                        <MatchStatusCard
-                          mode={liveGameSummary?.game?.gameMode ?? liveMatch.mode}
-                          duration={formatGameDuration(
-                            durationSeconds ??
-                              liveGameSummary?.gameDuration ??
-                              liveGameSummary?.game?.gameLengthSeconds,
-                          )}
-                        />
-                        {visibleTeams[0] && <TeamPanel team={visibleTeams[0]} champItemsMap={allChampionItems} itemImageMap={suggestedItemImageMap} onRemoveItem={handleRemoveChampionItem} onOpenAdd={openAddItemModal} />}
-                      </div>
-                      {visibleTeams[1] && <TeamPanel team={visibleTeams[1]} champItemsMap={allChampionItems} itemImageMap={suggestedItemImageMap} onRemoveItem={handleRemoveChampionItem} onOpenAdd={openAddItemModal} />}
+                <>
+                  <div className="grid gap-6 min-[1900px]:grid-cols-2">
+                    <div className="space-y-6">
+                      <MatchStatusCard
+                        mode={liveGameSummary?.game?.gameMode ?? liveMatch.mode}
+                        duration={formatGameDuration(
+                          durationSeconds ??
+                            liveGameSummary?.gameDuration ??
+                            liveGameSummary?.game?.gameLengthSeconds,
+                        )}
+                      />
+                      {visibleTeams[0] && <TeamPanel team={visibleTeams[0]} champItemsMap={allChampionItems} itemImageMap={suggestedItemImageMap} onRemoveItem={handleRemoveChampionItem} onOpenAdd={openAddItemModal} />}
                     </div>
-                    {addItemModalTarget ? (
-                      <div className="fixed inset-0 z-50 flex items-start justify-center p-6">
-                        <div className="absolute inset-0 bg-black/60" onClick={closeAddItemModal} />
-                        <div className="relative z-10 w-full max-w-2xl rounded-2xl bg-slate-900/95 p-4 shadow-2xl">
-                          <div className="mb-3 flex items-center justify-between">
-                            <h4 className="text-sm font-semibold text-white">Add item</h4>
-                            <button type="button" onClick={closeAddItemModal} className="text-slate-400 hover:text-slate-200">Close</button>
-                          </div>
-                          <div className="mb-2">
-                            <input
-                              value={itemSearch}
-                              onChange={(e) => setItemSearch(e.target.value)}
-                              placeholder="Search items by name or tag"
-                              className="w-full rounded-lg border border-white/10 bg-slate-950/80 px-3 py-2 text-sm text-white outline-none"
-                            />
-                          </div>
-                          <div className="max-h-72 overflow-auto">
-                            {filteredItems.map((item) => (
-                              <button
-                                key={item.itemId}
-                                type="button"
-                                onClick={() => handleSelectItemFromModal(item)}
-                                className="mb-1 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-white/5"
-                              >
-                                {item.image ? (
-                                  <img
-                                    src={item.image}
-                                    alt={item.itemName}
-                                    className="h-8 w-8 rounded object-cover ring-1 ring-white/10"
-                                  />
-                                ) : (
-                                  <div className="flex h-8 w-8 items-center justify-center rounded bg-white/5 text-xs text-white">
-                                    {item.itemName?.slice(0, 2)}
-                                  </div>
-                                )}
-                                <div className="flex-1 text-sm text-slate-200">{item.itemName}</div>
-                                <div className="text-xs text-slate-400">{item.itemId}</div>
-                              </button>
-                            ))}
-                          </div>
+                    {visibleTeams[1] && <TeamPanel team={visibleTeams[1]} champItemsMap={allChampionItems} itemImageMap={suggestedItemImageMap} onRemoveItem={handleRemoveChampionItem} onOpenAdd={openAddItemModal} />}
+                  </div>
+                  {addItemModalTarget ? (
+                    <div className="fixed inset-0 z-50 flex items-start justify-center p-6">
+                      <div className="absolute inset-0 bg-black/60" onClick={closeAddItemModal} />
+                      <div className="relative z-10 w-full max-w-2xl rounded-2xl bg-slate-900/95 p-4 shadow-2xl">
+                        <div className="mb-3 flex items-center justify-between">
+                          <h4 className="text-sm font-semibold text-white">Add item</h4>
+                          <button type="button" onClick={closeAddItemModal} className="text-slate-400 hover:text-slate-200">Close</button>
+                        </div>
+                        <div className="mb-2">
+                          <input
+                            value={itemSearch}
+                            onChange={(e) => setItemSearch(e.target.value)}
+                            placeholder="Search items by name or tag"
+                            className="w-full rounded-lg border border-white/10 bg-slate-950/80 px-3 py-2 text-sm text-white outline-none"
+                          />
+                        </div>
+                        <div className="max-h-72 overflow-auto">
+                          {filteredItems.map((item) => (
+                            <button
+                              key={item.itemId}
+                              type="button"
+                              onClick={() => handleSelectItemFromModal(item)}
+                              className="mb-1 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-white/5"
+                            >
+                              {item.image ? (
+                                <img
+                                  src={item.image}
+                                  alt={item.itemName}
+                                  className="h-8 w-8 rounded object-cover ring-1 ring-white/10"
+                                />
+                              ) : (
+                                <div className="flex h-8 w-8 items-center justify-center rounded bg-white/5 text-xs text-white">
+                                  {item.itemName?.slice(0, 2)}
+                                </div>
+                              )}
+                              <div className="flex-1 text-sm text-slate-200">{item.itemName}</div>
+                              <div className="text-xs text-slate-400">{item.itemId}</div>
+                            </button>
+                          ))}
                         </div>
                       </div>
-                    ) : null}
-                  </>
-                )
+                    </div>
+                  ) : null}
+                </>
               )}
-              {!noLiveGameMessage && surfaceMode !== 'manual' && (
+              {!noLiveGameMessage && (
                 <RecommendedBuild
                   recommendation={displayedRecommendation}
                   coreItems={toItemNames(activeMayhemResult?.coreItems)}
