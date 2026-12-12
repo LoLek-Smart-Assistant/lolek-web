@@ -39,6 +39,7 @@ import {
 import userService from '../../services/userService'
 import type { MayhemItemEntry as MayhemApiItemEntry } from '../../services/mayhemService'
 import type { ParsedVoiceResponse } from '../../voice/types'
+import { getManualHistoryExperiment, trackManualHistoryExperiment } from './manualHistoryExperiment'
 
 type HistoryEntry = {
   id: number
@@ -75,8 +76,8 @@ export function DashboardScreen() {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'history'>(() =>
     new URLSearchParams(window.location.search).get('view') === 'history' ? 'history' : 'dashboard',
   )
-  const variantParam = new URLSearchParams(window.location.search).get('variant')
-  const variant = variantParam === 'a' || variantParam === 'b' ? variantParam : undefined
+  const [{ variant, enrolled }] = useState(getManualHistoryExperiment)
+  const experimentVariant = enrolled ? variant : undefined
 
   const [surfaceMode, setSurfaceMode] = useState<'live' | 'manual'>(() =>
     new URLSearchParams(window.location.search).get('mode') === 'manual' ? 'manual' : 'live',
@@ -770,6 +771,9 @@ export function DashboardScreen() {
     liveGameMessage ||
     (isRiotConnected && !liveGameSummary ? 'Waiting for live game data.' : null)
   const isLoggedIn = Boolean(username)
+  const trackManualEditorView = useCallback(() => {
+    trackManualHistoryExperiment(experimentVariant, 'manual_editor_viewed')
+  }, [experimentVariant])
   const showVoiceSidebar = isLoggedIn && surfaceMode !== 'manual'
   const shouldShowNoRiotPanel = isLoggedIn && !isRiotConnected
   const shouldShowMiddleSkeleton =
@@ -923,6 +927,9 @@ export function DashboardScreen() {
         if (cancelled) return
         const mapped = mapPlayedMatchesToHistory(response.data.matches)
         setHistoryEntries(mapped)
+        if (mapped.length > 0) {
+          trackManualHistoryExperiment(experimentVariant, 'match_history_viewed')
+        }
         precacheImageUrls(
           mapped.flatMap((entry) =>
             (entry.teamBuilds ?? []).flatMap((team) => [
@@ -948,7 +955,7 @@ export function DashboardScreen() {
     return () => {
       cancelled = true
     }
-  }, [activeTab, isLoggedIn, isRiotConnected, historyRefreshTick])
+  }, [activeTab, isLoggedIn, isRiotConnected, historyRefreshTick, experimentVariant])
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,_rgba(8,145,178,0.16),_transparent_28%),radial-gradient(circle_at_top_right,_rgba(168,85,247,0.14),_transparent_26%),linear-gradient(180deg,_#020617_0%,_#0f172a_45%,_#020617_100%)] px-4 py-4 text-white sm:px-6 lg:px-6">
@@ -1012,7 +1019,11 @@ export function DashboardScreen() {
             <ManualMatchEditor
               variant={variant}
               canSyncToBackend={isLoggedIn}
-              onSaved={isLoggedIn ? () => navigateTo('history') : undefined}
+              onViewed={isLoggedIn ? trackManualEditorView : undefined}
+              onSaved={isLoggedIn ? () => {
+                trackManualHistoryExperiment(experimentVariant, 'manual_match_saved')
+                navigateTo('history')
+              } : undefined}
               teamTemplates={manualTeamTemplates}
             />
           ) : !isLoggedIn ? (

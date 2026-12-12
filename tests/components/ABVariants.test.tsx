@@ -3,12 +3,46 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ManualMatchEditor } from '../../src/components/dashboard/ManualMatchEditor'
 import { MatchHistoryPanel } from '../../src/components/dashboard/MatchHistoryPanel'
+import { getManualHistoryExperiment, trackManualHistoryExperiment } from '../../src/pages/dashboard/manualHistoryExperiment'
 import itemService from '../../src/services/itemService'
 import * as draftStorage from '../../src/services/matchDraftStorage'
 
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+describe('Manual and History experiment', () => {
+  afterEach(() => {
+    window.history.replaceState(null, '', '/')
+    window.localStorage.removeItem('manual_history_v1')
+  })
+
+  it('keeps the assigned variant when a preview link is used', () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.1)
+    expect(getManualHistoryExperiment()).toEqual({ variant: 'a', enrolled: true })
+
+    random.mockReturnValue(0.9)
+    window.history.replaceState(null, '', '/?variant=b')
+    expect(getManualHistoryExperiment()).toEqual({ variant: 'b', enrolled: false })
+
+    window.history.replaceState(null, '', '/?mode=manual')
+    expect(getManualHistoryExperiment()).toEqual({ variant: 'a', enrolled: true })
+  })
+
+  it('tags a tracked event with its assigned variant and skips events without an assignment', () => {
+    const clarity = vi.fn()
+    vi.stubGlobal('clarity', clarity)
+
+    trackManualHistoryExperiment(undefined, 'manual_editor_viewed')
+    expect(clarity).not.toHaveBeenCalled()
+
+    trackManualHistoryExperiment('b', 'manual_editor_viewed')
+    expect(clarity.mock.calls).toEqual([
+      ['set', 'manual_history_v1', 'b'],
+      ['event', 'manual_editor_viewed'],
+    ])
+  })
 })
 
 describe('Manual A/B', () => {
@@ -26,8 +60,11 @@ describe('Manual A/B', () => {
     }, 'manual-match-editor'))
     vi.spyOn(draftStorage, 'savePlayedMatchDraft').mockResolvedValue(undefined)
 
-    const { rerender } = render(<ManualMatchEditor variant="a" />)
+    const onViewed = vi.fn()
+    const { rerender } = render(<ManualMatchEditor variant="a" onViewed={onViewed} />)
+    expect(onViewed).not.toHaveBeenCalled()
     expect(await screen.findByRole('button', { name: 'Remove Hourglass from slot 3 for Ahri' })).toBeVisible()
+    expect(onViewed).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: 'Add item for Ahri to slot 4' }))
     expect(screen.getByRole('heading', { name: /Add item for Ahri.*Slot 4/ })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: /Hourglass.*3157/ }))
