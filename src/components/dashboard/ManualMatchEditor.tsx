@@ -137,6 +137,7 @@ type ManualMatchDraft = {
 }
 
 type ManualMatchEditorProps = {
+  onViewed?: () => void
   onSaved?: (match: PlayedMatchRecord) => void
   canSyncToBackend?: boolean
   variant?: 'a' | 'b'
@@ -237,7 +238,7 @@ async function fetchChampionsFromDDragon(): Promise<ChampionOption[]> {
   }
 }
 
-export function ManualMatchEditor({ onSaved, canSyncToBackend = true, variant }: ManualMatchEditorProps) {
+export function ManualMatchEditor({ onViewed, onSaved, canSyncToBackend = true, variant }: ManualMatchEditorProps) {
   const createDraft = () => createInitialDraft()
   const [draft, setDraft] = useState<ManualMatchDraft>(createDraft)
   const [items, setItems] = useState<Item[]>([])
@@ -315,6 +316,10 @@ export function ManualMatchEditor({ onSaved, canSyncToBackend = true, variant }:
 
     return () => window.clearTimeout(timer)
   }, [draft, isLoadingDraft])
+
+  useEffect(() => {
+    if (!isLoadingDraft) onViewed?.()
+  }, [isLoadingDraft, onViewed])
 
   const filteredItems = useMemo(() => {
     const query = itemSearch.trim().toLowerCase()
