@@ -3,6 +3,7 @@ import {
   ChevronUp,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
   History,
   LayoutDashboard,
   LoaderCircle,
@@ -228,6 +229,18 @@ export function Sidebar({
             </button>
           </div>
         ) : null}
+
+        <a
+          href="https://www.1ka.si/a/ca918e3a"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Take the survey (opens in a new tab)"
+          title="Take the survey"
+          className="flex items-center justify-center gap-2 rounded-xl border border-cyan-400/20 bg-cyan-400/10 px-3 py-2.5 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-400/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+        >
+          <ClipboardList aria-hidden="true" className="h-4 w-4" />
+          {showDetails ? 'Take the survey' : null}
+        </a>
 
         {!isLoggedIn ? (
           showDetails ? (
